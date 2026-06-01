@@ -1,0 +1,70 @@
+{
+  "data_path": "data/raw/longmemeval_s_cleaned.json",
+  "seeds": [
+    11,
+    23,
+    41,
+    61,
+    67
+  ],
+  "cases": 500,
+  "raw_distractors": 10000,
+  "atomic_distractors": 10000,
+  "hard_negatives_per_case": 2,
+  "query_variants": [
+    "exact_question",
+    "cue5",
+    "cue2",
+    "natural",
+    "answer_only"
+  ],
+  "methods": [
+    "Raw RAG",
+    "Mem0",
+    "MemGPT",
+    "Zep",
+    "LangMem",
+    "OaMem"
+  ],
+  "k_values": [
+    1,
+    3,
+    5,
+    10
+  ],
+  "focus_k": 3,
+  "adaptive_budget": 8,
+  "store_meta": [
+    {
+      "seed": 11,
+      "hard_negatives": 0,
+      "filler_distractors": 10000,
+      "total_atomic_distractors": 10000
+    },
+    {
+      "seed": 23,
+      "hard_negatives": 0,
+      "filler_distractors": 10000,
+      "total_atomic_distractors": 10000
+    },
+    {
+      "seed": 41,
+      "hard_negatives": 0,
+      "filler_distractors": 10000,
+      "total_atomic_distractors": 10000
+    },
+    {
+      "seed": 61,
+      "hard_negatives": 0,
+      "filler_distractors": 10000,
+      "total_atomic_distractors": 10000
+    },
+    {
+      "seed": 67,
+      "hard_negatives": 0,
+      "filler_distractors": 10000,
+      "total_atomic_distractors": 10000
+    }
+  ],
+  "api_called": false
+}

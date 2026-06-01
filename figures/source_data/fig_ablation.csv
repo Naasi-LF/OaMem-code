@@ -1,0 +1,17 @@
+panel,method,recall_pct,k,avg_keys_per_memory,empty_key_rate
+a_update_rank1,OaMem-full,97.33333333333334,NA,NA,NA
+a_update_rank1,No-slot-rerank,89.60000000000001,NA,NA,NA
+a_update_rank1,Slot-only,96.53333333333333,NA,NA,NA
+a_update_rank1,Semantic-only,89.60000000000001,NA,NA,NA
+b_key_robustness,Clean keys,88,1,16.87836144578313,0
+b_key_robustness,Clean keys,97.33333333333334,3,16.87836144578313,0
+b_key_robustness,Clean keys,98.13333333333331,5,16.87836144578313,0
+b_key_robustness,Clean keys,98.66666666666669,10,16.87836144578313,0
+b_key_robustness,Drop 60% keys,66.93333333333334,1,6.769349397590362,6.7469879518072e-4
+b_key_robustness,Drop 60% keys,79.46666666666667,3,6.769349397590362,6.7469879518072e-4
+b_key_robustness,Drop 60% keys,83.73333333333333,5,6.769349397590362,6.7469879518072e-4
+b_key_robustness,Drop 60% keys,85.33333333333334,10,6.769349397590362,6.7469879518072e-4
+b_key_robustness,No update keys,76.26666666666667,1,0,1
+b_key_robustness,No update keys,89.60000000000001,3,0,1
+b_key_robustness,No update keys,94.13333333333334,5,0,1
+b_key_robustness,No update keys,95.46666666666668,10,0,1

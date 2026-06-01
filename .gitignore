@@ -1,0 +1,21 @@
+.DS_Store
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Public artifact repo: raw benchmark files are not redistributed.
+data/raw/*
+!data/raw/README.md
+
+# API raw decision logs can contain generated case text and are intentionally excluded.
+results/**/raw.jsonl
+
+# Temporary/scratch outputs.
+results/scratch/
+
+# Figure formats regenerated from figures/build_figures.R.
+figures/generated/*.png
+figures/generated/*.svg
+figures/generated/*.tif
+figures/generated/*.tiff

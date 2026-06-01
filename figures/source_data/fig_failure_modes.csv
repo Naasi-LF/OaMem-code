@@ -1,0 +1,17 @@
+panel,method,stale_candidate_exposure,active_target_recall,metric,value
+a_lifecycle_stale,OaMem-full,0,100,NA,NA
+a_lifecycle_stale,OaMem-no-status-filter,100,99.8,NA,NA
+a_lifecycle_stale,Semantic-active-only,0,100,NA,NA
+a_lifecycle_stale,Semantic-no-status,100,98.8,NA,NA
+b_post_update_qa,OaMem-full,NA,NA,Current answer top-1,99.8
+b_post_update_qa,OaMem-full,NA,NA,Stale answer top-1,0
+b_post_update_qa,OaMem-no-status-filter,NA,NA,Current answer top-1,42
+b_post_update_qa,OaMem-no-status-filter,NA,NA,Stale answer top-1,57.99999999999999
+b_post_update_qa,Semantic-active-only,NA,NA,Current answer top-1,99.4
+b_post_update_qa,Semantic-active-only,NA,NA,Stale answer top-1,0
+b_post_update_qa,Semantic-no-status,NA,NA,Current answer top-1,42
+b_post_update_qa,Semantic-no-status,NA,NA,Stale answer top-1,57.99999999999999
+b_post_update_qa,BM25-Q-no-status,NA,NA,Current answer top-1,49.2
+b_post_update_qa,BM25-Q-no-status,NA,NA,Stale answer top-1,50
+b_post_update_qa,Hybrid-no-status,NA,NA,Current answer top-1,41
+b_post_update_qa,Hybrid-no-status,NA,NA,Stale answer top-1,58.8

@@ -1,0 +1,13 @@
+panel,method,exact_pct,correct,cases
+a_overall_api,LangMem,80.5,NA,NA
+a_overall_api,Mem0,83.5,NA,NA
+a_overall_api,MemGPT,83,NA,NA
+a_overall_api,OaMem,85,NA,NA
+a_overall_api,Raw RAG,52,NA,NA
+a_overall_api,Zep,83.5,NA,NA
+b_update_api,LangMem,NA,17,50
+b_update_api,Mem0,NA,22,50
+b_update_api,MemGPT,NA,22,50
+b_update_api,OaMem,NA,25,50
+b_update_api,Raw RAG,NA,9,50
+b_update_api,Zep,NA,23,50
