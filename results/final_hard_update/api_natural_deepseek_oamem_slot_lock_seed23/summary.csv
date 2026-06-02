@@ -1,0 +1,6 @@
+method,gold_operation,cases,judge_accuracy,exact_accuracy,operation_accuracy,target_accuracy,candidate_recall,avg_context_tokens,avg_api_tokens,avg_latency_s
+OaMem,overall,200,0.93,0.93,1.0,0.93,1.0,675.785,1229.55,1.884477336432319
+OaMem,ADD,50,1.0,1.0,1.0,1.0,,0.0,641.54,1.993112912401557
+OaMem,DELETE,50,0.82,0.82,1.0,0.82,1.0,855.9,1914.04,2.0389686990715563
+OaMem,NOOP,50,0.98,0.98,1.0,0.98,1.0,941.52,1992.28,2.0805410442966967
+OaMem,UPDATE,50,0.92,0.92,1.0,0.92,1.0,905.72,370.34,1.4252866899594665

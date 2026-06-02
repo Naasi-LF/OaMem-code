@@ -4,6 +4,7 @@ import argparse
 import concurrent.futures
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,7 @@ from data_core import (
     QueryCase,
     UpdateCase,
     approx_tokens,
+    chat_json,
     exact_target_match,
     extract_operation,
     extract_target,
@@ -30,12 +32,13 @@ from data_core import (
 from baselines import rank_semantic, rank_style_memories
 from natural_update_suite import VARIANTS, apply_query_variant
 from reporting import fmt_table
-from structured import StructuredMemory, extract_personal_question, vector_rank_structured
+from structured import StructuredMemory, extract_personal_question, infer_operation, tokenize, vector_rank_structured
 from llm_judge import (
     canonicalize_target_reference,
     decide_update_with_retries,
     judge_update_operation_target_only,
     normalize_question_text,
+    sum_usages,
 )
 from stress import (
     build_cases,
@@ -65,6 +68,32 @@ def parse_methods(raw: str) -> list[str]:
     if unknown:
         raise ValueError(f"Unknown methods: {unknown}")
     return methods
+
+
+def parse_operations(raw: str) -> tuple[str, ...]:
+    operations = tuple(item.strip().upper() for item in raw.split(",") if item.strip())
+    valid = {"ADD", "UPDATE", "DELETE", "NOOP"}
+    unknown = [operation for operation in operations if operation not in valid]
+    if unknown:
+        raise ValueError(f"Unknown operations: {unknown}")
+    return operations
+
+
+def operation_allowed(args: argparse.Namespace, case: UpdateCase) -> bool:
+    return not args.operation_filter or case.gold_operation in args.operation_filter
+
+
+CUE_RE = re.compile(r"Topic cue:\s*([^.]*)\.", re.IGNORECASE)
+GENERIC_CUE_TERMS = {
+    "detail",
+    "education",
+    "location",
+    "personal",
+    "preference",
+    "quantity",
+    "relationship",
+    "timeline",
+}
 
 
 def format_mem0_candidates(memories, ranking: np.ndarray, k: int, per_doc_chars: int) -> tuple[str, list[str]]:
@@ -266,6 +295,202 @@ def api_retry_delay(exc: Exception, attempt: int, base_delay: float) -> float:
     return min(base_delay, 3.0) * (attempt + 1)
 
 
+def find_exact_question_target(
+    new_memory: str,
+    candidate_ids: list[str],
+    candidate_text_by_id: dict[str, str],
+    top_n: int,
+) -> tuple[str | None, str]:
+    query_question = normalize_question_text(extract_personal_question(new_memory))
+    if not query_question:
+        return None, "no_query_question"
+    for rank, memory_id in enumerate(candidate_ids[:top_n], start=1):
+        memory_text = candidate_text_by_id.get(memory_id, "")
+        memory_question = normalize_question_text(extract_personal_question(memory_text))
+        if memory_question == query_question:
+            return memory_id, f"exact_question_rank_{rank}"
+    return None, "no_exact_question_candidate"
+
+
+def topic_cue_terms(new_memory: str) -> set[str]:
+    match = CUE_RE.search(new_memory)
+    if match:
+        source = match.group(1)
+    else:
+        source = extract_personal_question(new_memory)
+    return {term for term in tokenize(source) if term not in GENERIC_CUE_TERMS}
+
+
+def find_slot_target(
+    new_memory: str,
+    candidate_ids: list[str],
+    candidate_text_by_id: dict[str, str],
+    top_n: int,
+) -> tuple[str | None, str]:
+    exact_target, exact_reason = find_exact_question_target(new_memory, candidate_ids, candidate_text_by_id, top_n)
+    if exact_target:
+        return exact_target, exact_reason
+
+    cue_terms = topic_cue_terms(new_memory)
+    if not cue_terms:
+        return None, "no_topic_cue_terms"
+    threshold = min(2, len(cue_terms))
+    best: tuple[int, int, str] | None = None
+    for rank, memory_id in enumerate(candidate_ids[:top_n], start=1):
+        memory_text = candidate_text_by_id.get(memory_id, "")
+        question_terms = set(tokenize(extract_personal_question(memory_text)))
+        score = len(cue_terms & question_terms)
+        if best is None or score > best[0]:
+            best = (score, rank, memory_id)
+    if best and best[0] >= threshold:
+        return best[2], f"topic_cue_overlap_{best[0]}_rank_{best[1]}"
+    return None, f"weak_topic_cue_overlap_{best[0] if best else 0}"
+
+
+def format_verifier_candidates(
+    candidate_ids: list[str],
+    candidate_text_by_id: dict[str, str],
+    top_n: int,
+    per_doc_chars: int,
+) -> str:
+    pieces: list[str] = []
+    for rank, memory_id in enumerate(candidate_ids[:top_n], start=1):
+        text = candidate_text_by_id.get(memory_id, "")[:per_doc_chars]
+        pieces.append(f"[{rank}] memory_id={memory_id}\n{text}")
+    return "\n\n".join(pieces)
+
+
+def verify_update_slot(
+    client: OpenAI,
+    model: str,
+    new_memory: str,
+    candidates: str,
+):
+    messages = [
+        {
+            "role": "system",
+            "content": (
+                "You are a fact-slot verifier for a long-term memory controller. "
+                "The new memory has explicit update/correction intent. "
+                "Your job is to decide whether one retrieved candidate is the old memory "
+                "for the same personal question or fact slot. Compare the question/fact slot, "
+                "not the old answer value. If a candidate has the same question/fact slot, "
+                "return operation=UPDATE and copy its memory_id exactly. If no candidate has "
+                "the same slot, return operation=ADD and target_memory_id=null. "
+                "Return JSON only with keys: operation, target_memory_id, same_slot, rationale."
+            ),
+        },
+        {
+            "role": "user",
+            "content": (
+                "# New updated memory\n"
+                f"{new_memory}\n\n"
+                "# Candidate old memories\n"
+                f"{candidates or 'No candidates retrieved.'}\n\n"
+                "Return compact JSON."
+            ),
+        },
+    ]
+    return chat_json(client, model, messages, temperature=0.0, max_tokens=260)
+
+
+def decide_update_with_policy(
+    client: OpenAI,
+    model: str,
+    case: UpdateCase,
+    bundle: MethodBundle,
+    context: str,
+    candidate_ids: list[str],
+    args: argparse.Namespace,
+) -> tuple[dict[str, Any], Any, float, int, bool, str]:
+    if (
+        args.decision_policy == "update-slot-lock"
+        and bundle.method == "OaMem"
+        and infer_operation(case.new_memory) == "UPDATE"
+    ):
+        target, reason = find_slot_target(
+            case.new_memory,
+            candidate_ids,
+            bundle.candidate_text_by_id,
+            args.update_lock_top_n,
+        )
+        if target:
+            return (
+                {
+                    "operation": "UPDATE",
+                    "target_memory_id": target,
+                    "rationale": "update intent with exact fact slot",
+                    "policy_reason": reason,
+                },
+                sum_usages([]),
+                0.0,
+                0,
+                True,
+                reason,
+            )
+
+    prediction, usage, latency, attempts = decide_update_with_retries(
+        client,
+        model,
+        case.new_memory,
+        context,
+        candidate_ids,
+        max_retries=args.decision_retries,
+        add_boundary_guidance=args.add_boundary_guidance,
+    )
+
+    if (
+        args.decision_policy != "update-slot-verify"
+        or bundle.method != "OaMem"
+        or infer_operation(case.new_memory) != "UPDATE"
+    ):
+        return prediction, usage, latency, attempts, False, ""
+
+    exact_target, exact_reason = find_slot_target(
+        case.new_memory,
+        candidate_ids,
+        bundle.candidate_text_by_id,
+        args.update_verifier_top_n,
+    )
+    current_operation = extract_operation(prediction)
+    current_target = canonicalize_target_reference(extract_target(prediction), candidate_ids)
+    if current_operation == "UPDATE" and exact_target and current_target == exact_target:
+        return prediction, usage, latency, attempts, False, "standard_already_exact_slot"
+
+    verifier_context = format_verifier_candidates(
+        candidate_ids,
+        bundle.candidate_text_by_id,
+        args.update_verifier_top_n,
+        args.per_doc_chars,
+    )
+    verifier_pred, verifier_usage, verifier_latency = verify_update_slot(
+        client,
+        model,
+        case.new_memory,
+        verifier_context,
+    )
+    verifier_operation = extract_operation(verifier_pred)
+    verifier_target = canonicalize_target_reference(extract_target(verifier_pred), candidate_ids)
+    if verifier_operation in {"ADD", "UPDATE"}:
+        verifier_pred = {
+            **verifier_pred,
+            "operation": verifier_operation,
+            "target_memory_id": verifier_target if verifier_operation == "UPDATE" else None,
+            "initial_prediction": prediction,
+            "policy_reason": f"verifier_override:{exact_reason}",
+        }
+        return (
+            verifier_pred,
+            sum_usages([usage, verifier_usage]),
+            latency + verifier_latency,
+            attempts + 1,
+            True,
+            f"verifier_override:{exact_reason}",
+        )
+
+    return prediction, sum_usages([usage, verifier_usage]), latency + verifier_latency, attempts + 1, False, "verifier_invalid"
+
+
 def run_one_case(
     bundle: MethodBundle,
     case_idx: int,
@@ -280,14 +505,21 @@ def run_one_case(
     for attempt in range(args.api_retries + 1):
         try:
             client = OpenAI(api_key=api_key, base_url=args.api_base, timeout=args.api_timeout, max_retries=0)
-            pred, pred_usage, pred_latency, decision_attempts = decide_update_with_retries(
+            (
+                pred,
+                pred_usage,
+                pred_latency,
+                decision_attempts,
+                policy_applied,
+                policy_reason,
+            ) = decide_update_with_policy(
                 client,
                 args.model,
-                case.new_memory,
+                case,
+                bundle,
                 context,
                 candidate_ids,
-                max_retries=args.decision_retries,
-                add_boundary_guidance=args.add_boundary_guidance,
+                args,
             )
             predicted_operation = extract_operation(pred)
             raw_target = extract_target(pred)
@@ -326,6 +558,9 @@ def run_one_case(
                 "predicted_target_id": predicted_target,
                 "prediction_rationale": str(pred.get("rationale", "")),
                 "decision_attempts": decision_attempts,
+                "decision_policy": args.decision_policy,
+                "policy_applied": policy_applied,
+                "policy_reason": policy_reason,
                 "api_exception_retries": attempt,
                 "operation_correct": operation_correct,
                 "target_correct": target_correct,
@@ -368,6 +603,9 @@ def run_one_case(
         "predicted_target_id": None,
         "prediction_rationale": repr(last_exc),
         "decision_attempts": 0,
+        "decision_policy": args.decision_policy,
+        "policy_applied": False,
+        "policy_reason": "",
         "api_exception_retries": args.api_retries,
         "operation_correct": False,
         "target_correct": False,
@@ -409,6 +647,7 @@ def write_report(path: Path, summary: pd.DataFrame, rows: list[dict[str, Any]], 
         f"- Cases per method: {metadata['cases']}",
         f"- Methods: {', '.join(metadata['methods'])}",
         f"- Query variant: {metadata['query_variant']}",
+        f"- Operation filter: {', '.join(metadata.get('operation_filter', [])) or 'none'}",
         f"- Distractors: {metadata['distractors']}",
         f"- k: {metadata['k']}",
         "- OaMem architecture: semantic backbone + update-key slot reranking + ADD suppression + status filtering",
@@ -416,6 +655,9 @@ def write_report(path: Path, summary: pd.DataFrame, rows: list[dict[str, Any]], 
         f"- Model: {metadata['model']}",
         f"- Judge model: {metadata['judge_model']}",
         f"- Decision retries: {metadata['decision_retries']}",
+        f"- Decision policy: {metadata.get('decision_policy', 'standard')}",
+        f"- UPDATE verifier top-n: {metadata.get('update_verifier_top_n', 0)}",
+        f"- UPDATE lock top-n: {metadata.get('update_lock_top_n', 0)}",
         f"- ADD boundary guidance: {metadata['add_boundary_guidance']}",
         "",
         "## Overall",
@@ -456,6 +698,24 @@ def write_report(path: Path, summary: pd.DataFrame, rows: list[dict[str, Any]], 
     ]
     if not errors.empty:
         lines.extend(["", "## Errors", "", f"- Error rows: {len(errors)}"])
+    if not raw.empty and {"decision_policy", "policy_applied"}.issubset(raw.columns):
+        policy_summary = (
+            raw[raw["judge_label"].isin(["CORRECT", "WRONG"])]
+            .groupby(["method", "decision_policy"], dropna=False)
+            .agg(
+                cases=("case_id", "count"),
+                policy_applied=("policy_applied", "mean"),
+            )
+            .reset_index()
+        )
+        lines.extend(
+            [
+                "",
+                "## Decision Policy",
+                "",
+                fmt_table(policy_summary, ["method", "decision_policy", "cases", "policy_applied"]),
+            ]
+        )
     lines.extend(
         [
             "",
@@ -485,10 +745,14 @@ def run(args: argparse.Namespace) -> tuple[pd.DataFrame, list[dict[str, Any]], d
     if raw_path.exists() and not args.no_resume:
         with raw_path.open("r", encoding="utf-8") as f:
             rows.extend(json.loads(line) for line in f if line.strip())
+    if args.operation_filter:
+        rows = [row for row in rows if row.get("gold_operation") in args.operation_filter]
 
     pending: list[tuple[MethodBundle, int, UpdateCase]] = []
     for bundle in bundles:
         for case_idx, case in enumerate(bundle.update_cases):
+            if not operation_allowed(args, case):
+                continue
             if (case.case_id, bundle.method, bundle.query_variant) not in completed:
                 pending.append((bundle, case_idx, case))
 
@@ -526,9 +790,14 @@ def run(args: argparse.Namespace) -> tuple[pd.DataFrame, list[dict[str, Any]], d
     valid_rows = [row for row in rows if row.get("judge_label") in {"CORRECT", "WRONG"}]
     summary = summarize_update_rows(valid_rows)
     metadata = {
-        "cases": len(bundles[0].update_cases) if bundles else 0,
+        "cases": (
+            sum(1 for case in bundles[0].update_cases if operation_allowed(args, case))
+            if bundles
+            else 0
+        ),
         "methods": [bundle.method for bundle in bundles],
         "query_variant": args.query_variant,
+        "operation_filter": list(args.operation_filter),
         "distractors": args.distractors,
         "k": args.k,
         "adaptive_budget": args.adaptive_budget,
@@ -543,6 +812,9 @@ def run(args: argparse.Namespace) -> tuple[pd.DataFrame, list[dict[str, Any]], d
         "workers": args.workers,
         "oamem_slot_diagnostics": args.oamem_slot_diagnostics,
         "add_boundary_guidance": args.add_boundary_guidance,
+        "decision_policy": args.decision_policy,
+        "update_verifier_top_n": args.update_verifier_top_n,
+        "update_lock_top_n": args.update_lock_top_n,
     }
     return summary, valid_rows, metadata
 
@@ -568,7 +840,15 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--keyword-weight", type=float, default=1.0)
     parser.add_argument("--tag-weight", type=float, default=0.18)
     parser.add_argument("--methods", type=parse_methods, default=parse_methods("Raw RAG,Mem0,MemGPT,Zep,LangMem,OaMem"))
+    parser.add_argument("--operation-filter", type=parse_operations, default=parse_operations(""))
     parser.add_argument("--decision-retries", type=int, default=1)
+    parser.add_argument(
+        "--decision-policy",
+        choices=("standard", "update-slot-verify", "update-slot-lock"),
+        default="standard",
+    )
+    parser.add_argument("--update-verifier-top-n", type=int, default=3)
+    parser.add_argument("--update-lock-top-n", type=int, default=3)
     parser.add_argument("--api-retries", type=int, default=4)
     parser.add_argument("--api-timeout", type=float, default=180.0)
     parser.add_argument("--api-retry-base-delay", type=float, default=8.0)

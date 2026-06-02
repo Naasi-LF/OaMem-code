@@ -1,0 +1,25 @@
+{
+  "cases": 200,
+  "methods": [
+    "OaMem"
+  ],
+  "query_variant": "natural",
+  "operation_filter": [],
+  "distractors": 1200,
+  "k": 10,
+  "adaptive_budget": 8,
+  "oamem_architecture": "semantic_backbone+update_key_slot_rerank+operation_boundary+status_filter",
+  "seed": 67,
+  "model": "deepseek-v4-flash",
+  "judge_model": "deepseek-v4-flash",
+  "decision_retries": 1,
+  "api_retries": 4,
+  "api_timeout": 180.0,
+  "api_retry_base_delay": 8.0,
+  "workers": 2,
+  "oamem_slot_diagnostics": true,
+  "add_boundary_guidance": true,
+  "decision_policy": "update-slot-lock",
+  "update_verifier_top_n": 3,
+  "update_lock_top_n": 3
+}

@@ -22,6 +22,7 @@ read_result <- function(...) {
 }
 
 method_levels <- c("OaMem", "Mem0", "MemGPT", "LangMem", "Zep", "Raw RAG")
+api_method_levels <- c("OaMem", "Mem0", "Zep", "MemGPT", "LangMem", "Raw RAG")
 pool_levels <- c("OaMem", "Semantic", "Hybrid", "BM25-Q", "BM25-Full")
 variant_levels <- c("OaMem-full", "Slot-only", "No-slot-rerank", "No-ADD-boundary", "Semantic-only")
 
@@ -100,48 +101,81 @@ label_pct <- function(x) {
   ifelse(abs(x - round(x)) < 0.05, sprintf("%.0f", x), sprintf("%.1f", x))
 }
 
-api <- read_result("results", "final_hard_update", "api_natural", "summary.csv")
+api_run_dirs <- c("api_natural", "api_natural_seed11", "api_natural_seed23")
+api_baseline <- bind_rows(lapply(api_run_dirs, function(run_dir) {
+  read_result("results", "final_hard_update", run_dir, "summary.csv") %>%
+    mutate(run = run_dir)
+}))
+api_oamem_slot_lock_dirs <- c(
+  "api_natural_deepseek_oamem_slot_lock_seed67",
+  "api_natural_deepseek_oamem_slot_lock_seed11",
+  "api_natural_deepseek_oamem_slot_lock_seed23"
+)
+api_oamem_slot_lock <- bind_rows(lapply(api_oamem_slot_lock_dirs, function(run_dir) {
+  read_result("results", "final_hard_update", run_dir, "summary.csv") %>%
+    mutate(run = run_dir)
+}))
+api <- bind_rows(
+  api_baseline %>% filter(method != "OaMem"),
+  api_oamem_slot_lock
+)
 ablation <- read_result("results", "final_hard_update", "mechanisms_natural", "ablation.csv")
 robustness <- read_result("results", "final_hard_update", "mechanisms_natural", "robustness.csv")
 stale <- read_result("results", "final_hard_update", "mechanisms_natural", "stale.csv")
 
 # Figure 1: update decisions and candidate efficiency.
 api_overall <- api %>%
-  filter(gold_operation == "overall", method %in% method_levels) %>%
+  filter(gold_operation == "overall", method %in% api_method_levels) %>%
+  group_by(method) %>%
+  summarise(
+    exact_pct = 100 * mean(exact_accuracy),
+    exact_sd = 100 * sd(exact_accuracy),
+    .groups = "drop"
+  ) %>%
   mutate(
-    method = factor(method, levels = rev(method_levels)),
-    exact_pct = 100 * exact_accuracy,
+    method = factor(method, levels = rev(api_method_levels)),
+    label_y = exact_pct + exact_sd + 0.8,
     fill = as.character(method)
   )
 
 api_update <- api %>%
-  filter(gold_operation == "UPDATE", method %in% method_levels) %>%
+  filter(gold_operation == "UPDATE", method %in% api_method_levels) %>%
+  mutate(correct_run = exact_accuracy * cases) %>%
+  group_by(method) %>%
+  summarise(
+    correct = mean(correct_run),
+    correct_sd = sd(correct_run),
+    cases = mean(cases),
+    .groups = "drop"
+  ) %>%
   mutate(
-    method = factor(method, levels = rev(method_levels)),
-    correct = round(exact_accuracy * cases),
-    label = paste0(correct, "/", cases)
+    method = factor(method, levels = rev(api_method_levels)),
+    label_y = correct + correct_sd + 0.7,
+    label = paste0(sprintf("%.1f", correct), "/", round(cases))
   )
 
 write_csv(bind_rows(
-  api_overall %>% transmute(panel = "a_overall_api", method = as.character(method), exact_pct),
-  api_update %>% transmute(panel = "b_update_api", method = as.character(method), correct, cases)
+  api_overall %>% transmute(panel = "a_overall_api", method = as.character(method), exact_pct, exact_sd),
+  api_update %>% transmute(panel = "b_update_api", method = as.character(method), correct, correct_sd, cases)
 ), file.path(source_dir, "fig_update_results.csv"))
 
 p1a <- ggplot(api_overall, aes(x = method, y = exact_pct, fill = fill)) +
   geom_col(width = 0.62) +
-  geom_text(aes(label = label_pct(exact_pct)), hjust = -0.12, size = 2.25, family = figure_family) +
+  geom_errorbar(aes(ymin = exact_pct - exact_sd, ymax = exact_pct + exact_sd), width = 0.18, linewidth = 0.25) +
+  geom_text(aes(y = label_y, label = label_pct(exact_pct)), hjust = 0, size = 2.25, family = figure_family) +
   coord_flip(clip = "off") +
   scale_fill_manual(values = pal_method) +
   scale_y_continuous(limits = c(0, 108), breaks = c(0, 50, 100), expand = expansion(mult = c(0, 0.06))) +
-  labs(title = "Operation-target accuracy", subtitle = "API experiment, n = 200 per method", x = NULL, y = "Exact accuracy (%)")
+  labs(title = "Operation-target accuracy", subtitle = "API experiment, mean ± s.d. over 3 runs", x = NULL, y = "Exact accuracy (%)")
 
 p1b <- ggplot(api_update, aes(x = method, y = correct, fill = as.character(method))) +
   geom_col(width = 0.62) +
-  geom_text(aes(label = label), hjust = -0.12, size = 2.25, family = figure_family) +
+  geom_errorbar(aes(ymin = correct - correct_sd, ymax = correct + correct_sd), width = 0.18, linewidth = 0.25) +
+  geom_text(aes(y = label_y, label = label), hjust = 0, size = 2.25, family = figure_family) +
   coord_flip(clip = "off") +
   scale_fill_manual(values = pal_method) +
   scale_y_continuous(limits = c(0, 54), breaks = c(0, 25, 50), expand = expansion(mult = c(0, 0.06))) +
-  labs(title = "UPDATE decisions", subtitle = "n = 50 cases per method", x = NULL, y = "Correct decisions")
+  labs(title = "UPDATE decisions", subtitle = "Mean correct decisions out of 50", x = NULL, y = "Correct decisions")
 
 fig_update_results <- p1a / p1b +
   plot_layout(heights = c(1, 1)) +

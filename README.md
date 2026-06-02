@@ -19,6 +19,19 @@ This is a clean code repository for citation in the manuscript. It intentionally
 - API raw `jsonl` logs.
 - Local preview images, Python caches or environment folders.
 
+## Final OaMem Architecture
+
+```text
+OaMem = atomic memory
+      + semantic retrieval backbone
+      + update-key / slot reranking
+      + fact-slot locked UPDATE routing
+      + operation-aware candidate boundary
+      + status lifecycle filtering
+```
+
+The public code follows this simplified paper-facing definition. The retrieval layer exposes same-slot active targets; fact-slot locked routing converts exposed UPDATE candidates into stable write targets; the ADD boundary and lifecycle filter prevent no-target and stale-target failures.
+
 ## Environment
 
 The Python experiments use `uv` and Python 3.11+:
@@ -107,6 +120,29 @@ uv run python experiments/api_suite.py \
   --methods "Raw RAG,Mem0,MemGPT,Zep,LangMem,OaMem" \
   --oamem-slot-diagnostics
 
+# For baseline replicated natural-query API rows, repeat the natural run with
+# `--seed 11 --output-dir results/final_hard_update/api_natural_seed11` and
+# `--seed 23 --output-dir results/final_hard_update/api_natural_seed23`.
+
+# For the final OaMem row in the manuscript, run the same natural-query setting
+# with fact-slot locked UPDATE routing:
+uv run python experiments/api_suite.py \
+  --data-path data/raw/longmemeval_s_cleaned.json \
+  --output-dir results/final_hard_update/api_natural_deepseek_oamem_slot_lock_seed67 \
+  --model deepseek-v4-flash \
+  --cases 200 \
+  --distractors 1200 \
+  --query-variant natural \
+  --k 10 \
+  --adaptive-budget 8 \
+  --methods "OaMem" \
+  --decision-policy update-slot-lock \
+  --oamem-slot-diagnostics
+
+# Repeat the slot-lock run with `--seed 11` and `--seed 23`, writing to
+# `api_natural_deepseek_oamem_slot_lock_seed11` and
+# `api_natural_deepseek_oamem_slot_lock_seed23`.
+
 uv run python experiments/api_suite.py \
   --data-path data/raw/longmemeval_s_cleaned.json \
   --output-dir results/final_hard_update/api_cue2 \
@@ -137,6 +173,11 @@ The final paper-facing results are summarized in:
 - `results/final_hard_update/natural_update/SUMMARY.md`
 - `results/final_hard_update/mechanisms_natural/SUMMARY.md`
 - `results/final_hard_update/api_natural/SUMMARY.md`
+- `results/final_hard_update/api_natural_seed11/SUMMARY.md`
+- `results/final_hard_update/api_natural_seed23/SUMMARY.md`
+- `results/final_hard_update/api_natural_deepseek_oamem_slot_lock_seed67/SUMMARY.md`
+- `results/final_hard_update/api_natural_deepseek_oamem_slot_lock_seed11/SUMMARY.md`
+- `results/final_hard_update/api_natural_deepseek_oamem_slot_lock_seed23/SUMMARY.md`
 
 ## License
 

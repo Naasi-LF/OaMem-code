@@ -10,7 +10,8 @@ This folder contains three paper-facing local experiments. No LLM API was called
 - Query variant for ablation/robustness: natural
 - k values: 1, 3, 5, 10
 - OaMem candidate budget: 8
-- Final OaMem architecture: semantic backbone + update-key slot reranking + ADD boundary + status filtering
+- Final retrieval architecture: semantic backbone + update-key slot reranking + ADD boundary + status filtering
+- API-level OaMem additionally uses fact-slot locked UPDATE routing.
 
 ## Experiment 1: Component Ablation, k=3
 
@@ -97,5 +98,6 @@ This folder contains three paper-facing local experiments. No LLM API was called
 ## Paper Reading
 
 - Ablation shows the final method is not just semantic top-k: slot reranking improves low-budget UPDATE ranking, while ADD boundary is necessary to remove no-target candidate leakage.
+- API diagnostics show that target exposure and target commitment are separate: standard OaMem averaged 47.3% UPDATE exact accuracy despite complete candidate coverage, while fact-slot locked routing raised UPDATE exact accuracy to 96.0%.
 - Robustness shows the method degrades to a strong semantic-backbone fallback when update-key extraction is damaged, rather than failing catastrophically.
 - Post-update QA stress turns the lifecycle mechanism into an answer-facing metric: status filtering prevents superseded/deleted facts from becoming top answers.

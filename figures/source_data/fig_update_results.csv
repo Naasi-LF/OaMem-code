@@ -1,13 +1,13 @@
-panel,method,exact_pct,correct,cases
-a_overall_api,LangMem,80.5,NA,NA
-a_overall_api,Mem0,83.5,NA,NA
-a_overall_api,MemGPT,83,NA,NA
-a_overall_api,OaMem,85,NA,NA
-a_overall_api,Raw RAG,52,NA,NA
-a_overall_api,Zep,83.5,NA,NA
-b_update_api,LangMem,NA,17,50
-b_update_api,Mem0,NA,22,50
-b_update_api,MemGPT,NA,22,50
-b_update_api,OaMem,NA,25,50
-b_update_api,Raw RAG,NA,9,50
-b_update_api,Zep,NA,23,50
+panel,method,exact_pct,exact_sd,correct,correct_sd,cases
+a_overall_api,LangMem,82.16666666666667,1.7559422921421195,NA,NA,NA
+a_overall_api,Mem0,83,0.5000000000000004,NA,NA,NA
+a_overall_api,MemGPT,82.33333333333334,2.565800719723438,NA,NA,NA
+a_overall_api,OaMem,95.5,2.179449471770332,NA,NA,NA
+a_overall_api,Raw RAG,51.83333333333333,0.763762615825974,NA,NA,NA
+a_overall_api,Zep,82.83333333333333,0.5773502691896262,NA,NA,NA
+b_update_api,LangMem,NA,NA,20,3.605551275463989,50
+b_update_api,Mem0,NA,NA,24,1.7320508075688772,50
+b_update_api,MemGPT,NA,NA,23,3.605551275463989,50
+b_update_api,OaMem,NA,NA,48,1.7320508075688772,50
+b_update_api,Raw RAG,NA,NA,7.666666666666667,1.5275252316519468,50
+b_update_api,Zep,NA,NA,22.333333333333332,1.1547005383792515,50
